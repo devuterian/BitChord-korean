@@ -548,15 +548,19 @@ fun AudioPipelineDialog(
                 )
                 PipelineRow(stringResource(R.string.pipeline_direct), localizedDirectStatus(directText))
                 PipelineRow(
-                    if (bitPerfect.active) "Output" else "AudioTrack",
+                    if (bitPerfect.active) stringResource(R.string.pipeline_output) else "AudioTrack",
                     if (bitPerfect.active) "PCM${bitPerfect.outputBits} / ${rateText(bitPerfect.sampleRateHz)}" else audioTrackText,
                 )
 
                 val mixerText = when {
                     bitPerfect.active ->
-                        if (bitPerfect.dacLimited) "Bypassed (DAC max)" else "Bypassed (bit-perfect)"
+                        if (bitPerfect.dacLimited) {
+                            stringResource(R.string.pipeline_mixer_bypassed_dac_max)
+                        } else {
+                            stringResource(R.string.pipeline_mixer_bypassed_bit_perfect)
+                        }
                     outputStatus.directPlaybackActual ->
-                        "Direct AudioTrack requested; granted route not independently verified"
+                        stringResource(R.string.pipeline_mixer_direct_requested)
                     outputStatus.systemMixerRateHz != null -> {
                         val hal = outputStatus.halFormat
                         val mixerRate = outputStatus.systemMixerRateHz?.let(::rateText)

@@ -73,7 +73,7 @@ object Backup {
         runCatching {
             context.contentResolver.openOutputStream(target, "wt")
                 ?.use { writeTo(it, pretty = true) }
-                ?: error("Couldn't open that file for writing")
+                ?: error(context.getString(R.string.backup_err_open_write))
         }
     }
 
@@ -114,7 +114,7 @@ object Backup {
     suspend fun importFrom(context: Context, source: Uri): Result<Summary> = withContext(Dispatchers.IO) {
         runCatching {
             context.contentResolver.openInputStream(source)
-                ?.use { readFrom(it) }
+                ?.use { readFrom(it, context) }
                 ?: error(context.getString(R.string.backup_err_open))
         }
     }
@@ -125,12 +125,14 @@ object Backup {
      * this device is touched. [input] is left open: the caller owns it.
      */
     @OptIn(ExperimentalSerializationApi::class)
-    suspend fun readFrom(input: InputStream): Summary = withContext(Dispatchers.IO) {
+    suspend fun readFrom(input: InputStream, context: Context? = null): Summary = withContext(Dispatchers.IO) {
+        // Localised when the caller has a Context to look the text up with.
+        fun text(res: Int, english: String) = context?.getString(res) ?: english
         val file = runCatching { json.decodeFromStream(BackupFile.serializer(), input) }
-            .getOrElse { error("That doesn't look like a BitChord backup") }
-        require(file.app == APP_TAG) { "That backup is from another app" }
+            .getOrElse { error(text(R.string.backup_err_not_backup, "That doesn't look like a BitChord backup")) }
+        require(file.app == APP_TAG) { text(R.string.backup_err_other_app, "That backup is from another app") }
         require(file.version <= SCHEMA_VERSION) {
-            "That backup was written by a newer version of BitChord"
+            text(R.string.backup_err_newer_version, "That backup was written by a newer version of BitChord")
         }
 
         ListeningStats.importAll(file.listening)

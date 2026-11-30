@@ -440,19 +440,14 @@
     <string name="hide_song_status_subtitle">Hides the “Playing from” or “Played by” text in the main player</string>
     <string name="short_share_links">Share youtu.be links</string>
     <string name="short_share_links_subtitle">Songs are shared and copied as youtu.be links, playlists as youtube.com links, instead of music.youtube.com</string>
-    <string name="player_screen">Player screen</string>
-    <string name="player_screen_footer">Turn off anything you’d rather not see on the main player.</string>
     <string name="adaptive_status_bar_icons">Dark status bar on bright covers</string>
     <string name="adaptive_status_bar_icons_subtitle">When the top of a full-screen cover is bright, the status bar icons, handle and “Playing from” turn dark instead of the cover being shaded</string>
     <string name="show_player_handle">Drag handle</string>
-    <string name="show_playing_from">“Playing from”</string>
     <string name="show_explicit_badge">Explicit badge</string>
     <string name="show_like_button">Like button</string>
-    <string name="show_lyric_strip">Current lyric line</string>
     <string name="show_time_labels">Elapsed and remaining time</string>
     <string name="show_quality_badge">Audio quality badge</string>
     <string name="show_mixing_indicator">Automix indicator</string>
-    <string name="show_volume_bar">Volume bar</string>
     <string name="show_listen_together_button">Listen Together button</string>
     <string name="show_output_caption">Output device name</string>
     <string name="off">Off</string>
@@ -1123,7 +1118,6 @@
     <string name="miscellaneous_footer">When enabled, closing the app from the recent apps screen will also stop music playback.</string>
 
     <string name="export_compatible_downloads">Export compatible downloads</string>
-    <string name="auto_download_playlists">Auto-download new playlist songs</string>
     <string name="sync_downloaded_playlists">Keep playlists updated</string>
     <string name="sync_downloaded_playlists_subtitle">Checks twice a day and downloads songs newly added to your downloaded playlists</string>
     <string name="download_liked_songs">Download liked songs</string>
@@ -1510,14 +1504,10 @@
     <string name="pipeline_system_default">System default</string>
     <string name="pipeline_route">Route</string>
     <string name="pipeline_transport">Transport</string>
-    <string name="pipeline_direct_usb_active">Active (Direct Userspace USB)</string>
-    <string name="pipeline_direct_track_active">Active (Direct AudioTrack, Bypasses Mixer)</string>
     <string name="pipeline_direct_rejected">Rejected</string>
     <string name="pipeline_direct_supported">Supported (Framework Mixed)</string>
     <string name="pipeline_direct_unsupported">Not Supported (Mixed Path)</string>
     <string name="pipeline_direct">Direct</string>
-    <string name="pipeline_mixer_bypass">Direct (Bypasses System Mixer)</string>
-    <string name="pipeline_mixer_unverified">Direct path active; endpoint format not independently verified</string>
     <string name="pipeline_audioflinger">AudioFlinger Mixer %1$s</string>
     <string name="pipeline_audioflinger_hal">AudioFlinger Mixer %1$s, HAL %2$s</string>
     <string name="pipeline_usb_capability">USB Device Capability</string>
@@ -1539,7 +1529,6 @@
     <string name="fallback_reason_unsupported_format">Unsupported source format</string>
     <string name="fallback_reason_route_limitation">Route limitation (device profile)</string>
     <string name="fallback_reason_os_limitation">OS limitation (system audio policy)</string>
-    <string name="fallback_reason_direct_usb_unavailable">Direct USB unavailable</string>
     <string name="fallback_reason_decoder_limitation">Decoder limitation</string>
     <string name="fallback_speaker_16bit">Speaker output capped at 16-bit to avoid OEM mixer distortion</string>
     <string name="fallback_speaker_pcm16">Speaker output capped at 16-bit PCM to prevent OEM mixer distortion</string>
@@ -1687,4 +1676,9 @@
     <string name="replay_year_unmute">Unmute the story</string>
     <string name="fallback_reason_user_preference">User selected output depth</string>
     <string name="download_err_no_space">Not enough free storage to finish this download</string>
+    <string name="backup_err_open_write">Couldn\'t open that file for writing</string>
+    <string name="pipeline_output">Output</string>
+    <string name="pipeline_mixer_bypassed_dac_max">Bypassed (DAC max)</string>
+    <string name="pipeline_mixer_bypassed_bit_perfect">Bypassed (bit-perfect)</string>
+    <string name="pipeline_mixer_direct_requested">Direct AudioTrack requested; granted route not independently verified</string>
 </resources>

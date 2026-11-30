@@ -1530,6 +1530,11 @@ object AudioCache {
      */
     fun prefetchDirect(upcoming: Upcoming) {
         directJob?.cancel()
+        // When caching is fully disabled there is nothing to keep the prefix in.
+        if (isCacheDisabled) {
+            directJob = null
+            return
+        }
         val id = upcoming.mediaId
         // A source-backed row resolves through its own source when opened, and
         // a downloaded or reverted track never reads this entry at all.

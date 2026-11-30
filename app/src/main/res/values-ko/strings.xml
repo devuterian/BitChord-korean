@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">BitChord</string>
+    <string name="app_name">BitChord KR</string>
     <string name="playback_channel_name">재생 중</string>
     <string name="download_channel_name">다운로드</string>
     <string name="download_channel_description">음악 폴더에 저장 중인 곡</string>
@@ -350,19 +350,14 @@
     <string name="hide_song_status_subtitle">메인 플레이어의 “재생 위치” 또는 “재생한 사람” 문구를 숨깁니다</string>
     <string name="short_share_links">youtu.be 링크로 공유</string>
     <string name="short_share_links_subtitle">곡은 youtu.be, 재생목록은 youtube.com 링크로 공유하고 복사합니다.</string>
-    <string name="player_screen">플레이어 화면</string>
-    <string name="player_screen_footer">재생 화면에서 보고 싶지 않은 항목은 끌 수 있습니다.</string>
     <string name="adaptive_status_bar_icons">밝은 커버에서 상단바 어둡게</string>
     <string name="adaptive_status_bar_icons_subtitle">전체 화면 커버의 윗부분이 밝으면 커버를 어둡게 덮는 대신 상단바 아이콘, 손잡이, 재생 위치를 어둡게 표시합니다.</string>
     <string name="show_player_handle">닫기 손잡이</string>
-    <string name="show_playing_from">재생 위치</string>
     <string name="show_explicit_badge">19금 배지</string>
     <string name="show_like_button">좋아요 버튼</string>
-    <string name="show_lyric_strip">현재 가사 한 줄</string>
     <string name="show_time_labels">재생 시간</string>
     <string name="show_quality_badge">음질 배지</string>
     <string name="show_mixing_indicator">자동 믹스 표시</string>
-    <string name="show_volume_bar">볼륨 바</string>
     <string name="show_listen_together_button">함께 듣기 버튼</string>
     <string name="show_output_caption">출력 기기 이름</string>
     <string name="off">끔</string>
@@ -1229,14 +1224,10 @@
     <string name="pipeline_system_default">시스템 기본</string>
     <string name="pipeline_route">경로</string>
     <string name="pipeline_transport">전송 방식</string>
-    <string name="pipeline_direct_usb_active">사용 중 (사용자 영역 직접 USB)</string>
-    <string name="pipeline_direct_track_active">사용 중 (AudioTrack 직접 출력, 믹서 우회)</string>
     <string name="pipeline_direct_rejected">거부됨</string>
     <string name="pipeline_direct_supported">지원됨 (프레임워크 믹싱)</string>
     <string name="pipeline_direct_unsupported">지원 안 함 (믹싱 경로)</string>
     <string name="pipeline_direct">직접 출력</string>
-    <string name="pipeline_mixer_bypass">직접 출력 (시스템 믹서 우회)</string>
-    <string name="pipeline_mixer_unverified">직접 출력 경로 사용 중, 출력 단말 형식은 별도로 확인되지 않음</string>
     <string name="pipeline_audioflinger">AudioFlinger 믹서 %1$s</string>
     <string name="pipeline_audioflinger_hal">AudioFlinger 믹서 %1$s, HAL %2$s</string>
     <string name="pipeline_usb_capability">USB 기기 성능</string>
@@ -1258,7 +1249,6 @@
     <string name="fallback_reason_unsupported_format">지원하지 않는 원본 형식</string>
     <string name="fallback_reason_route_limitation">경로 제한 (기기 프로필)</string>
     <string name="fallback_reason_os_limitation">OS 제한 (시스템 오디오 정책)</string>
-    <string name="fallback_reason_direct_usb_unavailable">직접 USB 사용 불가</string>
     <string name="fallback_reason_decoder_limitation">디코더 제한</string>
     <string name="fallback_speaker_16bit">제조사 믹서 왜곡을 피하려고 스피커 출력을 16비트로 제한했습니다.</string>
     <string name="fallback_speaker_pcm16">제조사 믹서 왜곡을 막기 위해 스피커 출력을 16비트 PCM으로 제한했습니다.</string>
@@ -1272,7 +1262,6 @@
     <string name="fallback_no_float_route">%1$s → 16비트, 이 경로는 float 출력을 열 수 없습니다.</string>
     <string name="show_nav_labels">탭 이름 표시</string>
     <string name="show_nav_labels_subtitle">하단 바 아이콘 아래에 이름을 표시합니다. 끄면 바가 더 얇아집니다.</string>
-    <string name="auto_download_playlists">재생목록에 추가된 곡 자동 다운로드</string>
     <string name="song_cache_disabled">사용 안 함</string>
     <string name="song_cache_disabled_subtitle">캐시를 사용하지 않습니다. 곡을 기기에 저장하지 않고 매번 스트리밍합니다.</string>
     <string name="radio">라디오</string>
@@ -1559,4 +1548,9 @@
     <string name="replay_year_unmute">스토리 음소거 해제</string>
     <string name="fallback_reason_user_preference">선택한 출력 비트 심도</string>
     <string name="download_err_no_space">저장 공간이 부족해 다운로드를 완료할 수 없습니다</string>
+    <string name="backup_err_open_write">파일을 열어 쓸 수 없습니다.</string>
+    <string name="pipeline_output">출력</string>
+    <string name="pipeline_mixer_bypassed_dac_max">우회됨 (DAC 최대)</string>
+    <string name="pipeline_mixer_bypassed_bit_perfect">우회됨 (비트 퍼펙트)</string>
+    <string name="pipeline_mixer_direct_requested">AudioTrack 직접 출력 요청됨, 실제 경로는 별도로 확인되지 않음</string>
 </resources>

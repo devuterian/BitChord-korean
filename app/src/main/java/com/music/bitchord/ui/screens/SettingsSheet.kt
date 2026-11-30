@@ -1701,8 +1701,8 @@ fun SettingsScreen(
                         AppSettings.setAudioCacheLimitBytes(snapped.toLong() * 1024 * 1024)
                     },
                     valueRange = 0f..CACHE_UNLIMITED_STOP_MB.toFloat(),
-                    // Number of interior tick marks (21 steps → 22 positions: Disabled … Unlimited).
-                    steps = 21,
+                    // Interior tick marks: 21 steps of 512 MB make 22 positions, Disabled … Unlimited.
+                    steps = 20,
                 )
             }
             val clearSongCacheTitle = stringResource(R.string.clear_song_cache)

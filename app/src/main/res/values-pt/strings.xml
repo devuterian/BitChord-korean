@@ -876,7 +876,6 @@
     <string name="dolby_atmos_unavailable">Este dispositivo não suporta Atmos, as músicas tocarão na versão padrão</string>
 
     <string name="export_compatible_downloads">Exportar downloads compatíveis</string>
-    <string name="auto_download_playlists">Baixar automaticamente novas músicas da playlist</string>
     <string name="sync_downloaded_playlists">Manter playlists atualizadas</string>
     <string name="sync_downloaded_playlists_subtitle">Verifica duas vezes por dia e baixa as músicas novas das suas playlists baixadas</string>
     <string name="download_liked_songs">Baixar músicas curtidas</string>
