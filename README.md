@@ -35,9 +35,7 @@ BitChord를 한국어로 옮기고, 한국에서 쓰기 좋게 손본 포크예�
 - **알송 가사:** 알송(ALSong) 싱크 가사를 가사 소스로 쓸 수 있어요.
 - **국내 차트:** 설정의 "국내 차트 표시"를 켜면 홈에 멜론 TOP 100과 써클차트 주간 차트가 나와요. 비공식 엔드포인트라서 언제든 막히거나 깨질 수 있어요.
 - **원본 PR 가져오기:** 원본의 아직 머지되지 않은 PR 몇 개를 가져왔어요.
-  - [#844](https://github.com/kushagrasinghx/BitChord/pull/844): @itsmeadarsh2008
   - [#907](https://github.com/kushagrasinghx/BitChord/pull/907): @uveshm003
-  - [#935](https://github.com/kushagrasinghx/BitChord/pull/935): @VictorZanelo
   - [#985](https://github.com/kushagrasinghx/BitChord/pull/985), [#987](https://github.com/kushagrasinghx/BitChord/pull/987), [#991](https://github.com/kushagrasinghx/BitChord/pull/991): @Galaxyyss
 - **원본과 같이 설치:** 패키지는 `com.marierie.bitchordkorean`, 앱 이름은 "BitChord KR"이라 원본 BitChord를 지우지 않아도 돼요.
 

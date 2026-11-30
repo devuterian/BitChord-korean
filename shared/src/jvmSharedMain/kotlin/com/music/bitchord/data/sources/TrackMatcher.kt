@@ -105,8 +105,10 @@ object TrackMatcher {
         parseTitle(title, artist).let { (it.words + it.versions).joinToString(" ") }
 
     /** The first credited artist — who a catalogue is most likely to file the track under. */
-    internal fun primaryArtist(artist: String): String =
-        normalize(artist).split(ARTIST_SEPARATORS).firstOrNull()?.trim().orEmpty()
+    internal fun primaryArtist(artist: String): String {
+        val primary = normalize(artist).split(ARTIST_SEPARATORS).firstOrNull()?.trim().orEmpty()
+        return primary.takeUnless { it in YOUTUBE_TYPE_LABELS }.orEmpty()
+    }
 
     /** Whether both credits name at least one of the same artists. */
     fun sharesArtist(wanted: String, got: String): Boolean {
@@ -379,6 +381,15 @@ object TrackMatcher {
         val context = mutableSetOf<String>()
         var text = normalize(raw)
 
+        // A guest credit printed in Portuguese — YouTube Music Brazil writes
+        // "O Mundo É Mal (part. Clara Lima)" — is a feat. credit, and `part`
+        // alone is a [VERSION_WORDS] marker: left to the bracket pass, the
+        // aside comes back out as the query "… part", a word no catalogue
+        // files a track under. The dot is what tells it apart from an English
+        // title ("Part of Me"), and a numeral after it is still the title
+        // ("Part. 2").
+        text = text.replace(PT_BR_FEATURING, " ")
+
         // Bracketed asides, innermost first: "(From "Satyamev Jayate")",
         // "[Official Audio]", "(Live at Wembley)".
         repeat(BRACKET_PASSES) {
@@ -456,7 +467,7 @@ object TrackMatcher {
         val coreString = if (containsCJK) {
             text.replace(Regex("""[\s\p{Punct}・～〜ー-]+"""), "")
         } else {
-            words.joinToString("")
+            foldLatin(words.joinToString(""))
         }
 
         return TitleParts(
@@ -502,22 +513,23 @@ object TrackMatcher {
      * Whether a bracketed aside is the same title in another script rather
      * than packaging around it.
      *
-     * True when one core is CJK-only, the other is Latin, and either core
-     * appears verbatim in the other's aside (single word) or the aside
-     * joins to it (spaced CJK). Same-script asides never qualify.
+     * True when one core is CJK-only, the other is Latin, and the other's
+     * aside is that core in full (spaced CJK joins back to it). Same-script
+     * asides never qualify.
      */
     internal fun isTranslationMatch(wanted: TitleParts, got: TitleParts): Boolean {
         val wantedCJK = containsCJKChar(wanted.core) && !hasFilingLatin(wanted.core)
         val gotCJK = containsCJKChar(got.core) && !hasFilingLatin(got.core)
         val wantedLatin = hasFilingLatin(wanted.core)
         val gotLatin = hasFilingLatin(got.core)
-        // Either core appearing in the other's aside covers both orders:
-        // Latin in the CJK row's brackets, and CJK in the Latin row's brackets.
+        // Checking both asides covers both orders: Latin in the CJK row's
+        // brackets, and CJK in the Latin row's brackets. The aside must be
+        // the whole title — one word of "(Racing Into The Night)" is not the
+        // song "Night".
         if ((wantedCJK && gotLatin) || (gotCJK && wantedLatin)) {
-            if (got.core in wanted.context) return true
-            if (wanted.core in got.context) return true
-            if (wanted.context.joinToString("") == got.core) return true
-            if (got.context.joinToString("") == wanted.core) return true
+            // Folded as the core is: "東京 (Tōkyō)" files the upload "Tōkyō".
+            if (foldLatin(wanted.context.joinToString("")) == got.core) return true
+            if (foldLatin(got.context.joinToString("")) == wanted.core) return true
         }
         return false
     }
@@ -552,6 +564,28 @@ object TrackMatcher {
             .replace("&", " and ")
             .replace(CJK_OPEN, "(")
             .replace(CJK_CLOSE, ")")
+
+    /**
+     * Latin letters without their accents, for comparing only: "Şımarık" and
+     * the "Simarik" an upload without a Turkish keyboard files it under are
+     * one title, and "Müslüm Gürses" is "Muslum Gurses". Turkish dotless ı has
+     * no decomposition, so it is mapped by hand.
+     *
+     * Latin only. Other scripts carry vowels as combining marks (Hindi's
+     * matras), and dropping those would make different words equal. Queries
+     * keep the accents; this is never sent anywhere.
+     */
+    internal fun foldLatin(text: String): String = buildString(text.length) {
+        text.forEach { c ->
+            when {
+                c == 'ı' -> append('i')
+                c.code < 0x80 || Character.UnicodeScript.of(c.code) != Character.UnicodeScript.LATIN -> append(c)
+                else -> Normalizer.normalize(c.toString(), Normalizer.Form.NFD).forEach {
+                    if (Character.getType(it) != Character.NON_SPACING_MARK.toInt()) append(it)
+                }
+            }
+        }
+    }
 
     /**
      * Latin that actually files the track. A head holding nothing but a take
@@ -686,7 +720,7 @@ object TrackMatcher {
      * "Atif Aslam, Tulsi Kumar". Single letters go — an initialled
      * "A. R. Rahman" and a plain "AR Rahman" are the same person.
      */
-    internal fun artistNames(value: String): Set<List<String>> = normalize(value)
+    internal fun artistNames(value: String): Set<List<String>> = foldLatin(normalize(value))
         .split(ARTIST_SEPARATORS)
         .map { name ->
             name.split(WORD_SPLIT)
@@ -849,6 +883,17 @@ object TrackMatcher {
     private val BRACKETED = Regex("""[(\[]([^()\[\]]*)[)\]]""")
     private val DASH = Regex("""\s+[-–—|]+\s+""")
     private val FEATURING = Regex("""\b(feat|ft|featuring|with)\b.*""")
+    /**
+     * The Portuguese spelling of the same credit, see [parseTitle]. Only the
+     * dotted form and an explicit `part esp.` count: an undotted `part` is
+     * English often enough ("Part of Me") to empty a real title. A numeral or
+     * roman numeral after the marker is still the title ("Part. 2", "Part II"),
+     * and `parte` is a different word.
+     */
+    private val PT_BR_FEATURING = Regex(
+        """\bpart\.\s+(?!(?:\d|[ivx]+\b))[^)\]]*[)\]]?|\bpart\s+(?:esp\.?|especial)\b[^)\]]*[)\]]?""",
+        RegexOption.IGNORE_CASE,
+    )
     /** `~` and the wave dash `〜` join words in Japanese titles ("真夜中のドア〜stay"). */
     private val WORD_SPLIT = Regex("""[\s.·~〜]+""")
     /**
@@ -951,6 +996,11 @@ object TrackMatcher {
         "radioversion", "radioedit", "stereoversion", "monoversion",
         "studioversion", "fullversion", "standardversion", "explicitversion",
         "deluxeversion", "originaltrack",
+    )
+
+    /** Where YouTube Music prints a type instead of an artist: "… — Música". */
+    private val YOUTUBE_TYPE_LABELS = setOf(
+        "música", "musica", "vídeo", "video", "song", "album", "álbum", "artista", "artist",
     )
 
     /** Packaging words, worth nothing as a tie-break because everything has them. */

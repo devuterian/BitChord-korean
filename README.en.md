@@ -35,9 +35,7 @@ The original project is [kushagrasinghx/BitChord](https://github.com/kushagrasin
 - **ALSong lyrics:** ALSong (알송) synced lyrics are available as a lyrics source.
 - **Korean charts:** Turn on the "국내 차트 표시" (show Korean charts) setting to get Melon TOP 100 and Circle Chart weekly shelves on Home. These use unofficial endpoints and may break at any time.
 - **Upstream PRs picked in:** A few upstream PRs that weren't merged yet.
-  - [#844](https://github.com/kushagrasinghx/BitChord/pull/844): @itsmeadarsh2008
   - [#907](https://github.com/kushagrasinghx/BitChord/pull/907): @uveshm003
-  - [#935](https://github.com/kushagrasinghx/BitChord/pull/935): @VictorZanelo
   - [#985](https://github.com/kushagrasinghx/BitChord/pull/985), [#987](https://github.com/kushagrasinghx/BitChord/pull/987), [#991](https://github.com/kushagrasinghx/BitChord/pull/991): @Galaxyyss
 - **Installs alongside the original:** The package is `com.marierie.bitchordkorean` and the app is named "BitChord KR", so you don't have to remove the original BitChord.
 

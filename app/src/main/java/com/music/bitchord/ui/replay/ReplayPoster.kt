@@ -20,6 +20,7 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.music.bitchord.R
+import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.artworkAt
@@ -728,11 +729,16 @@ internal fun ellipsised(text: String, paint: Paint, width: Float): String {
  * missing font resource a slightly plainer picture rather than a crash on the
  * share button.
  */
-internal class Fonts(context: Context) {
-    private val system = AppSettings.useSystemFont.value
-    private val heavy = (if (system) null else font(context, R.font.pretendard_jp_extrabold)) ?: Typeface.DEFAULT_BOLD
-    private val semibold = (if (system) null else font(context, R.font.pretendard_jp_semibold)) ?: Typeface.DEFAULT_BOLD
-    private val regular = (if (system) null else font(context, R.font.pretendard_jp_regular)) ?: Typeface.DEFAULT
+internal class Fonts(private val context: Context) {
+    private val face = AppSettings.appFont.value
+    private fun resolve(pretendard: Int, sf: Int): Typeface? = when (face) {
+        AppFont.PRETENDARD -> font(context, pretendard)
+        AppFont.SYSTEM -> null
+        AppFont.DEFAULT, AppFont.LEGACY -> font(context, sf)
+    }
+    private val heavy = resolve(R.font.pretendard_jp_extrabold, R.font.sf_pro_display_heavy) ?: Typeface.DEFAULT_BOLD
+    private val semibold = resolve(R.font.pretendard_jp_semibold, R.font.sf_pro_display_semibold) ?: Typeface.DEFAULT_BOLD
+    private val regular = resolve(R.font.pretendard_jp_regular, R.font.sf_pro_display_regular) ?: Typeface.DEFAULT
 
     fun heading(size: Float, color: Int) = paint(heavy, size, color)
 

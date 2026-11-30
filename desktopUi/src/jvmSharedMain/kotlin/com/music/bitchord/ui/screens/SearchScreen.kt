@@ -1000,7 +1000,8 @@ private fun SearchFilterTabs(filter: SearchFilter, onFilterChange: (SearchFilter
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SearchFilter.entries.forEach { entry ->
+        // The account-only Library filter (new upstream) has no desktop page yet.
+        SearchFilter.entries.filter { it != SearchFilter.LIBRARY }.forEach { entry ->
             val selected = entry == filter
             Box(
                 modifier = Modifier
@@ -1027,6 +1028,7 @@ private fun SearchFilterTabs(filter: SearchFilter, onFilterChange: (SearchFilter
                             SearchFilter.ALBUMS -> Res.string.albums
                             SearchFilter.ARTISTS -> Res.string.artists
                             SearchFilter.PLAYLISTS -> Res.string.playlists
+                            SearchFilter.LIBRARY -> Res.string.library
                         },
                     ),
                     style = MaterialTheme.typography.labelLarge,

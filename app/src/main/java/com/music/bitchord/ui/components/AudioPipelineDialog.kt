@@ -65,6 +65,9 @@ import com.music.bitchord.R
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.AudioRouting
+import com.music.bitchord.playback.audio.LosslessOutput
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.dsd.DsdFilter
 import com.music.bitchord.playback.dsd.DsdFormat
 import dev.chrisbanes.haze.HazeState
@@ -92,38 +95,95 @@ private val PIPELINE_ICON_TINT = Color.White.copy(alpha = 0.6f)
  * 1. A DSP stage is running. Every one of these is a filter or a gain, and
  *    none of them can run and leave the output bit-exact.
  * 2. The output encoding cannot carry the source — a 24-bit stream on a route
- *    that will not open a float track, or 32-bit integer PCM, which no route
- *    can carry. [outputExact] is the sink's own verdict on that; see
- *    `PrecisionAudioSink.publishOutputExactness`.
+ *    that will not open a float track, or 32-bit integer PCM, which no
+ *    AudioTrack route can carry. [outputExact] is the sink's own verdict on
+ *    that; see `PrecisionAudioSink.publishOutputExactness`.
  *
- * This used to be gated behind a Bit-perfect mode that turned the DSP stages
- * off for you. The mode is gone — with every stage already idle the samples
- * were bit-exact without it, so the toggle mostly duplicated the Output
- * precision preference — but the readout is not, because "is it exact right
- * now" is worth answering whether or not there is a switch that forces it.
+ * Exactness here stops at the app and at integer sample values: Android's
+ * mixer may still resample what leaves it, and a lossy decoder that happens to
+ * emit integer PCM (no encoder priming) is not detected. The exclusive output
+ * ([bitPerfect], set under Settings → Bit-perfect output) is the one path where
+ * the samples reach the DAC unchanged, and every DSP stage is bypassed there.
+ * The verdict below therefore says "integer-exact", not "source lossless".
  */
-@Composable
-private fun bitExactVerdict(
+internal fun directStatusText(
+    bitPerfectDriver: String?,
+    directPlaybackActual: Boolean,
+    directPlaybackRejected: Boolean,
+    directPlaybackSupported: Boolean,
+): String = when {
+    bitPerfectDriver != null -> "Active ($bitPerfectDriver, bypasses mixer)"
+    directPlaybackActual -> "Requested (Direct AudioTrack; mixer bypass unverified)"
+    directPlaybackRejected -> "Rejected"
+    directPlaybackSupported -> "Supported (Framework Mixed)"
+    else -> "Not Supported (Mixed Path)"
+}
+
+internal fun bitExactVerdict(
     dsd: Boolean,
+    bitPerfect: BitPerfectOutput.Status,
     outputExact: Boolean,
     outputExactDetail: String?,
     loudnessActive: Boolean,
     eqActive: Boolean,
     spatialActive: Boolean,
+    bluetooth: Boolean = false,
+    bluetoothCodec: String? = null,
 ): String = when {
     // Not a fault to fix: there is no DSD output path (native DSD or DoP)
     // here, so the PCM conversion is a deviation every DSD track carries,
     // whatever the stages after it do.
-    dsd -> stringResource(R.string.pipeline_exact_no_dsd)
-    loudnessActive -> stringResource(R.string.pipeline_exact_no_loudness)
-    eqActive -> stringResource(R.string.pipeline_exact_no_eq)
-    spatialActive -> stringResource(R.string.pipeline_exact_no_spatial)
-    outputExact -> outputExactDetail
-        ?.let { stringResource(R.string.pipeline_exact_yes_detail, localizedPipelineText(it)) }
-        ?: stringResource(R.string.pipeline_exact_yes)
-    else -> outputExactDetail
-        ?.let { stringResource(R.string.pipeline_exact_no_detail, localizedPipelineText(it)) }
-        ?: stringResource(R.string.pipeline_exact_no_downstream)
+    dsd -> "No — DSD converted to PCM"
+    bitPerfect.active && bitPerfect.dacLimited ->
+        "No — ${bitPerfect.sourceBits}-bit / ${rateText(bitPerfect.sourceRateHz)} converted to " +
+            "${bitPerfect.deviceName}'s max"
+    // Every DSP stage is bypassed on the exclusive output, so the only
+    // question left is whether the samples are integer-exact; the source's
+    // own losslessness is not observable at the sink.
+    bitPerfect.active && bitPerfect.exact && bitPerfect.verified ->
+        "Yes — integer-exact to ${bitPerfect.deviceName}"
+    // The Android mixer request cannot be read back through public APIs;
+    // report the uncertainty rather than claiming bit-perfect output.
+    bitPerfect.active && bitPerfect.exact ->
+        "Unverified — Android mixer request"
+    bitPerfect.active -> "No — source isn't lossless PCM"
+    loudnessActive -> "No — loudness normalization"
+    eqActive -> "No — equalizer"
+    spatialActive -> "No — spatial audio"
+    // aptX Lossless is the one bit-exact A2DP codec; calling it a
+    // lossy re-encode here would be wrong. LDAC/LHDC pass the addon gate but are lossy.
+    bluetooth && bluetoothCodec?.let(LosslessOutput::isBitExactBluetoothCodec) != true ->
+        "No — lossy Bluetooth${bluetoothCodec?.let { " ($it)" }.orEmpty()} re-encode"
+    outputExact -> "Yes${outputExactDetail?.let { " ($it)" }.orEmpty()}"
+    else -> "No — ${outputExactDetail ?: "converted downstream"}"
+}
+
+/**
+ * The verdict and direct-status texts are built as English (they are unit
+ * tested that way); this maps the phrases that have string resources onto them
+ * at display time. Anything else is shown as built.
+ */
+@Composable
+private fun localizedVerdict(text: String): String = when {
+    text == "No — DSD converted to PCM" -> stringResource(R.string.pipeline_exact_no_dsd)
+    text == "No — loudness normalization" -> stringResource(R.string.pipeline_exact_no_loudness)
+    text == "No — equalizer" -> stringResource(R.string.pipeline_exact_no_eq)
+    text == "No — spatial audio" -> stringResource(R.string.pipeline_exact_no_spatial)
+    text == "No — converted downstream" -> stringResource(R.string.pipeline_exact_no_downstream)
+    text == "Yes" -> stringResource(R.string.pipeline_exact_yes)
+    text.startsWith("Yes (") && text.endsWith(")") ->
+        stringResource(R.string.pipeline_exact_yes_detail, localizedPipelineText(text.substring(5, text.length - 1)))
+    text.startsWith("No — ") && text.length > 5 && localizedPipelineText(text.substring(5)) != text.substring(5) ->
+        stringResource(R.string.pipeline_exact_no_detail, localizedPipelineText(text.substring(5)))
+    else -> text
+}
+
+@Composable
+private fun localizedDirectStatus(text: String): String = when (text) {
+    "Rejected" -> stringResource(R.string.pipeline_direct_rejected)
+    "Supported (Framework Mixed)" -> stringResource(R.string.pipeline_direct_supported)
+    "Not Supported (Mixed Path)" -> stringResource(R.string.pipeline_direct_unsupported)
+    else -> text
 }
 
 /**
@@ -148,6 +208,7 @@ fun AudioPipelineDialog(
 ) {
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
+    val bitPerfect by BitPerfectOutput.status.collectAsStateWithLifecycle()
 
     val eqEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
     val eqPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
@@ -318,7 +379,11 @@ fun AudioPipelineDialog(
             // as what it is rather than as a resample, and its output
             // side is the PCM it produced, not the DSD rate.
             val inRate = dsdRateHz ?: nerdStats?.sampleRateHz
-            val outRate = if (dsdRateHz != null) DsdFormat.PCM_RATE else outputStatus.actualSampleRateHz
+            val outRate = when {
+                dsdRateHz != null -> DsdFormat.PCM_RATE
+                bitPerfect.active -> bitPerfect.sampleRateHz
+                else -> outputStatus.actualSampleRateHz
+            }
             val isPassthrough = inRate != null && outRate != null && inRate == outRate
             val ioRateText = if (inRate != null && outRate != null) {
                 "${rateText(inRate)} → ${rateText(outRate)}"
@@ -430,14 +495,17 @@ fun AudioPipelineDialog(
                 // rows above.
                 PipelineRow(
                     stringResource(R.string.pipeline_bit_exact),
-                    bitExactVerdict(
+                    localizedVerdict(bitExactVerdict(
                         dsd = dsdRateHz != null,
+                        bitPerfect = bitPerfect,
                         outputExact = outputStatus.outputExact,
                         outputExactDetail = outputStatus.outputExactDetail,
                         loudnessActive = loudnessNormalization && outputStatus.loudnessGainDb != null,
                         eqActive = eqEnabled,
                         spatialActive = spatialAudio,
-                    ),
+                        bluetooth = outputStatus.routeKind == AudioRouting.Kind.BLUETOOTH,
+                        bluetoothCodec = outputStatus.bluetoothTelemetry?.codecName,
+                    )),
                 )
             }
 
@@ -470,28 +538,25 @@ fun AudioPipelineDialog(
             ) {
                 PipelineRow(stringResource(R.string.pipeline_device_name), deviceName)
                 PipelineRow(stringResource(R.string.pipeline_route), outputStatus.routeKind.name)
-                PipelineRow(stringResource(R.string.pipeline_transport), outputStatus.transportType.label)
+                PipelineRow(stringResource(R.string.pipeline_transport), bitPerfect.driver.takeIf { bitPerfect.active } ?: outputStatus.transportType.label)
 
-                val directStatusText = when {
-                    outputStatus.transportType == com.music.bitchord.playback.audio.TransportType.DIRECT_USB ->
-                        stringResource(R.string.pipeline_direct_usb_active)
-                    outputStatus.directPlaybackActual ->
-                        stringResource(R.string.pipeline_direct_track_active)
-                    outputStatus.directPlaybackRejected ->
-                        stringResource(R.string.pipeline_direct_rejected)
-                    outputStatus.directPlaybackSupported ->
-                        stringResource(R.string.pipeline_direct_supported)
-                    else ->
-                        stringResource(R.string.pipeline_direct_unsupported)
-                }
-                PipelineRow(stringResource(R.string.pipeline_direct), directStatusText)
-                PipelineRow("AudioTrack", audioTrackText)
+                val directText = directStatusText(
+                    bitPerfectDriver = bitPerfect.driver.takeIf { bitPerfect.active },
+                    directPlaybackActual = outputStatus.directPlaybackActual,
+                    directPlaybackRejected = outputStatus.directPlaybackRejected,
+                    directPlaybackSupported = outputStatus.directPlaybackSupported,
+                )
+                PipelineRow(stringResource(R.string.pipeline_direct), localizedDirectStatus(directText))
+                PipelineRow(
+                    if (bitPerfect.active) "Output" else "AudioTrack",
+                    if (bitPerfect.active) "PCM${bitPerfect.outputBits} / ${rateText(bitPerfect.sampleRateHz)}" else audioTrackText,
+                )
 
                 val mixerText = when {
-                    outputStatus.transportType == com.music.bitchord.playback.audio.TransportType.DIRECT_USB ->
-                        stringResource(R.string.pipeline_mixer_bypass)
+                    bitPerfect.active ->
+                        if (bitPerfect.dacLimited) "Bypassed (DAC max)" else "Bypassed (bit-perfect)"
                     outputStatus.directPlaybackActual ->
-                        stringResource(R.string.pipeline_mixer_unverified)
+                        "Direct AudioTrack requested; granted route not independently verified"
                     outputStatus.systemMixerRateHz != null -> {
                         val hal = outputStatus.halFormat
                         val mixerRate = outputStatus.systemMixerRateHz?.let(::rateText)

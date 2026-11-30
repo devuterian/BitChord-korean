@@ -41,8 +41,8 @@ buildscript {
  * No "v" in the name — the in-app updater reads it as a number; the "v" is the
  * release tag's alone.
  */
-extra["bitchordVersionCode"] = 28
-extra["bitchordVersionName"] = "1.8.1"
+extra["bitchordVersionCode"] = 43
+extra["bitchordVersionName"] = "1.10.1"
 
 /*
  * BitChord-korean's own build of the upstream version above. The phone app

@@ -35,9 +35,7 @@ BitChord を韓国語に翻訳し、韓国で使いやすいように手を加�
 - **ALSong の歌詞:** ALSong(알송)の同期歌詞を歌詞ソースとして使えます。
 - **韓国チャート:** 設定の「국내 차트 표시」(韓国チャートを表示)をオンにすると、ホームに Melon TOP 100 と Circle Chart の週間チャートが並びます。非公式のエンドポイントを使っているので、いつ止まっても不思議ではありません。
 - **オリジナルの PR を取り込み:** オリジナルでまだマージされていない PR をいくつか取り込みました。
-  - [#844](https://github.com/kushagrasinghx/BitChord/pull/844): @itsmeadarsh2008
   - [#907](https://github.com/kushagrasinghx/BitChord/pull/907): @uveshm003
-  - [#935](https://github.com/kushagrasinghx/BitChord/pull/935): @VictorZanelo
   - [#985](https://github.com/kushagrasinghx/BitChord/pull/985)、[#987](https://github.com/kushagrasinghx/BitChord/pull/987)、[#991](https://github.com/kushagrasinghx/BitChord/pull/991): @Galaxyyss
 - **オリジナルと併用可能:** パッケージは `com.marierie.bitchordkorean`、アプリ名は「BitChord KR」なので、元の BitChord を消さずにインストールできます。
 

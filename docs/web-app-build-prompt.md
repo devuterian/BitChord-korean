@@ -13,7 +13,7 @@ This document records decisions that were already made. Don't reopen them; where
   - `web/extension`: the browser extension.
   - `web/shared`: TypeScript types and protocol code used by both.
   - Use one package manager (pnpm workspaces) across all three.
-- **The Kotlin code is the specification.** Every feature below has a working implementation in `shared/`, `app/`, `desktopApp/` or `backend/`. Read it before writing the TypeScript version.
+- **The Kotlin code is the specification.** Every feature below has a working implementation in `shared/`, `app/` or `backend/`. Read it before writing the TypeScript version.
   - Port the reference behaviour faithfully first. Simplify only once you have evidence a piece is unnecessary. In this codebase, lines that looked redundant have more than once turned out to be the actual fix.
 - **Probe real responses before writing a parser.** Before writing parsers for InnerTube, addons, lyric providers or Spotify, capture a real response and save it under `web/fixtures/`.
   - A lenient JSON parser turns a wrong envelope into an empty list instead of an error, so test against those captured fixtures.
@@ -360,17 +360,13 @@ The default priority is the declaration order of `LyricsSource`, minus the `hidd
 2. BiniLyrics (`lyrics-api.binimum.org`): matched on the recording; source of the ISRC.
 3. BetterLyrics (`lyrics-api.boidu.dev/getLyrics`).
 4. BetterLyrics Portato (`lyrics-api.boidu.dev/qq/getLyrics`).
-5. PaxSenix (`lyrics.paxsenix.org`/`api.paxsenix.org`, with Apple catalogue search).
-6. PaxSenix: Spotify (API key required).
-7. PaxSenix: Musixmatch (API key required).
-8. LyricsPlus (community mirrors; port the mirror list and failover from `LyricsPlus.kt`).
-9. Unison (`unison.boidu.dev`).
-10. YouTube captions (timed captions for the playing video).
-11. YouTube Music (plain lyrics from the Lyrics tab).
-12. KuGou.
-13. LRCLIB.
-14. Musixmatch.
-15. Genius (plain-text fallback).
+5. LyricsPlus (community mirrors; port the mirror list and failover from `LyricsPlus.kt`).
+6. Unison (`unison.boidu.dev`).
+7. YouTube captions (timed captions for the playing video).
+8. YouTube Music (plain lyrics from the Lyrics tab).
+9. KuGou.
+10. LRCLIB.
+11. Genius (plain-text fallback).
 
 Translation and romanisation: `LyricsTranslation.kt` and `TranslationLanguages.kt`.
 
