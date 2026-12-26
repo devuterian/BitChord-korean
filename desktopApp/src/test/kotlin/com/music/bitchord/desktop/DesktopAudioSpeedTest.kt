@@ -17,6 +17,24 @@ class DesktopAudioSpeedTest {
     private val channels = 2
 
     @Test
+    fun `the last sampled frame of an odd hop can decide a join near the start`() {
+        // 11,025 Hz gives a 309-frame hop and a 77-frame search radius. The second
+        // window starts at frame 39, so part of its search precedes the input.
+        val stretch = DesktopAudioSpeed(2, 11_025).apply { speed = 0.125f }
+        val hop = 309
+        val input = FloatArray((2 * hop + 2 * 77 + 39) * 2)
+        val last = hop - 1
+        input[(hop + last) * 2 + 1] = 1f
+        input[(39 + 10 + last) * 2 + 1] = 1f
+
+        val out = stretch.process(input, input.size)
+
+        assertEquals(2 * hop * 2, stretch.outputCount)
+        // Only the right channel's final correlation sample picks the +10 offset.
+        assertEquals(1f, out[(hop + last) * 2 + 1])
+    }
+
+    @Test
     fun `unity speed passes the samples through untouched`() {
         val stretch = DesktopAudioSpeed(channels, rate)
         val input = tone(seconds = 0.5f, hz = 440.0)

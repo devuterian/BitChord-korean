@@ -111,12 +111,11 @@ object TrackMatcher {
     }
 
     /** Whether both credits name at least one of the same artists. */
-    fun sharesArtist(wanted: String, got: String): Boolean {
-        val want = artistNames(wanted)
-        val have = artistNames(got)
-        return want.isNotEmpty() && have.isNotEmpty() &&
-                want.any { w -> have.any { h -> sameArtist(w, h) } }
-    }
+    fun sharesArtist(wanted: String, got: String): Boolean =
+        sharesArtist(artistNames(wanted), artistNames(got))
+
+    private fun sharesArtist(want: Set<List<String>>, have: Set<List<String>>): Boolean =
+        want.any { w -> have.any { h -> sameArtist(w, h) } }
 
     // ── Judging ─────────────────────────────────────────────────────────────
 
@@ -179,9 +178,11 @@ object TrackMatcher {
      * to [SourceResolver], which knows what was asked for. Confidence orders
      * what it is given; it does not get to spend it.
      */
-    fun ranked(candidates: List<Song>, target: Target): List<Song> =
-        candidates
-            .mapNotNull { candidate -> score(candidate, target)?.let { candidate to it } }
+    fun ranked(candidates: List<Song>, target: Target): List<Song> {
+        if (candidates.isEmpty()) return emptyList()
+        val wanted = parseTitle(target.title, target.artist)
+        return candidates
+            .mapNotNull { candidate -> score(candidate, target, wanted)?.let { candidate to it } }
             // A runtime-identical cover is only a last-resort explanation for
             // catalogues crediting the same master differently. If this search
             // also returned anything carrying the requested artist, there is
@@ -196,6 +197,7 @@ object TrackMatcher {
             }
             .sortedByDescending { it.second }
             .map { it.first }
+    }
 
     /**
      * How confident this is the same recording, or null when it is not one.
@@ -204,8 +206,10 @@ object TrackMatcher {
      * and the next source — ultimately YouTube, which by definition has the
      * track — still plays what the user asked for.
      */
-    fun score(candidate: Song, target: Target): Int? {
-        val wanted = parseTitle(target.title, target.artist)
+    fun score(candidate: Song, target: Target): Int? =
+        score(candidate, target, parseTitle(target.title, target.artist))
+
+    private fun score(candidate: Song, target: Target, wanted: TitleParts): Int? {
         val got = parseTitle(candidate.title, candidate.artist)
         if (wanted.core.isBlank() || got.core.isBlank()) return null
         // Same word, different script: katakana vs romaji is bridged by
@@ -706,7 +710,7 @@ object TrackMatcher {
         val want = artistNames(wanted)
         val have = artistNames(got)
         if (want.isEmpty() || have.isEmpty()) return 0
-        val shared = sharesArtist(wanted, got)
+        val shared = sharesArtist(want, have)
         if (!shared) return null
         return if (want == have) ARTIST_EXACT else ARTIST_SHARED
     }

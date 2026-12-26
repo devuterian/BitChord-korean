@@ -22,6 +22,9 @@ internal class DesktopAudioSpeed(
     private var pending = FloatArray(0)
     private var pendingFrames = 0
     private var tail = FloatArray(hop * channels)
+    // Each join tests overlapping windows against the same tail. Sum channels once per frame.
+    private val searchMix = FloatArray(hop + 2 * search)
+    private val tailMix = FloatArray((hop + 3) / 4)
     private var hasTail = false
     /** Where in [pending] the next window's nominal read sits. */
     private var readFrom = 0
@@ -121,12 +124,17 @@ internal class DesktopAudioSpeed(
      * between equally good periods.
      */
     private fun bestOffset(from: Int): Int {
+        val first = maxOf(0, from - search)
+        val end = from + search + hop // process() holds enough input for the furthest join.
+        for (frame in first until end) searchMix[frame - first] = channelSum(pending, frame)
+        for (i in tailMix.indices) tailMix[i] = channelSum(tail, i * 4)
+
         var bestOffset = lastOffset.coerceIn(-search, search)
-        var best = score(from + bestOffset)
+        var best = score(from + bestOffset - first)
         var offset = -search
         while (offset <= search) {
             if (offset != bestOffset) {
-                val candidate = score(from + offset)
+                val candidate = score(from + offset - first)
                 if (candidate > best + JOIN_MARGIN * kotlin.math.abs(best)) {
                     best = candidate
                     bestOffset = offset
@@ -137,23 +145,21 @@ internal class DesktopAudioSpeed(
         return bestOffset
     }
 
+    private fun channelSum(samples: FloatArray, frame: Int): Float {
+        var sum = 0f
+        for (channel in 0 until channels) sum += samples[frame * channels + channel]
+        return sum
+    }
+
     private fun score(start: Int): Float {
-        if (start < 0 || start + hop > pendingFrames) return Float.NEGATIVE_INFINITY
+        if (start < 0) return Float.NEGATIVE_INFINITY
         var dot = 0f
         var energy = 0f
-        var frame = 0
-        // Every fourth frame: the correlation surface is smooth at audio rates, and the peak does
-        // not move for the sampling.
-        while (frame < hop) {
-            var t = 0f
-            var p = 0f
-            for (channel in 0 until channels) {
-                t += tail[frame * channels + channel]
-                p += pending[(start + frame) * channels + channel]
-            }
-            dot += t * p
+        // Every fourth frame, in the same order for every offset.
+        for (i in tailMix.indices) {
+            val p = searchMix[start + i * 4]
+            dot += tailMix[i] * p
             energy += p * p
-            frame += 4
         }
         return dot / kotlin.math.sqrt(energy + 1e-9f)
     }

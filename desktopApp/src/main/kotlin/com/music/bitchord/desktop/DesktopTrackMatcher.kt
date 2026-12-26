@@ -18,10 +18,17 @@ internal object DesktopTrackMatcher {
     fun best(candidates: List<Song>, target: Song): Song? = ranked(candidates, target).firstOrNull()
 
     /** Every candidate that is the same recording, most confident first. */
-    fun ranked(candidates: List<Song>, target: Song): List<Song> = candidates
-        .mapNotNull { candidate -> score(candidate, target)?.let { candidate to it } }
-        .sortedByDescending { it.second }
-        .map { it.first }
+    fun ranked(candidates: List<Song>, target: Song): List<Song> {
+        if (candidates.isEmpty()) return emptyList()
+        val wanted = parseTitle(target.title, target.artist)
+        if (wanted.core.isEmpty()) return emptyList()
+        val artists = artistNames(target.artist)
+        val duration = target.durationMillis().takeIf { it > 0L }
+        return candidates
+            .mapNotNull { candidate -> score(candidate, wanted, artists, duration)?.let { candidate to it } }
+            .sortedByDescending { it.second }
+            .map { it.first }
+    }
 
     /** Whether two rows agree on runtime to within [seconds]. */
     fun withinSeconds(candidate: Song, target: Song, seconds: Int): Boolean {
@@ -46,22 +53,23 @@ internal object DesktopTrackMatcher {
     internal fun primaryArtist(artist: String): String =
         artist.lowercase(Locale.ROOT).split(ARTIST_SEPARATOR).firstOrNull()?.trim().orEmpty()
 
-    private fun score(candidate: Song, target: Song): Int? {
-        val wanted = parseTitle(target.title, target.artist)
+    private fun score(
+        candidate: Song,
+        wanted: TitleParts,
+        targetArtists: Set<List<String>>,
+        wantedDuration: Long?,
+    ): Int? {
         val got = parseTitle(candidate.title, candidate.artist)
-        if (wanted.core.isEmpty() || got.core.isEmpty()) return null
         if (wanted.core != got.core) return null
         // Direction matters both ways round: asking for the album cut must not land on the live
         // take, and asking for the live take must not land on the album cut.
         if (wanted.versions != got.versions) return null
 
-        val targetArtists = artistNames(target.artist)
         val candidateArtists = artistNames(candidate.artist)
         if (targetArtists.isNotEmpty() && candidateArtists.isNotEmpty() &&
             targetArtists.none { wanted -> candidateArtists.any { got -> sameArtist(wanted, got) } }
         ) return null
 
-        val wantedDuration = target.durationMillis().takeIf { it > 0L }
         val candidateDuration = candidate.durationMillis().takeIf { it > 0L }
         if (wantedDuration != null && candidateDuration != null &&
             abs(wantedDuration - candidateDuration) > DURATION_TOLERANCE_MS
