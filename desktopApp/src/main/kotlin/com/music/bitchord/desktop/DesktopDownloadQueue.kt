@@ -79,12 +79,13 @@ object DesktopDownloadQueue {
     fun enqueue(song: Song) {
         val id = song.videoId
         if (id.isBlank()) return
-        val item = synchronized(lock) {
+        synchronized(lock) {
             if (id in pending || id in running) return
-            DesktopDownloadItem(song, DesktopDownloadState.Queued, sequence.incrementAndGet())
-                .also { pending[id] = it }
+            val item = DesktopDownloadItem(song, DesktopDownloadState.Queued, sequence.incrementAndGet())
+            pending[id] = item
+            // Publish before an existing worker can take this track and report a failure.
+            _active.update { it + (id to item) }
         }
-        _active.update { it + (id to item) }
         ensureWorkers()
     }
 
@@ -121,13 +122,31 @@ object DesktopDownloadQueue {
 
     /** Puts a failed track back at the end of the queue. */
     fun retry(videoId: String) {
-        val song = _active.value[videoId]?.song ?: return
-        _active.update { it - videoId }
-        enqueue(song)
+        val item = _active.value[videoId] ?: return
+        retryFailed(listOf(item))
+    }
+
+    /** Retry only the failures shown when the button was pressed, in request order. */
+    internal fun retryFailed(items: List<DesktopDownloadItem>) {
+        synchronized(lock) {
+            val current = _active.value
+            val retries = items.filter { item ->
+                val id = item.song.videoId
+                item.state is DesktopDownloadState.Failed && current[id] == item &&
+                    id !in pending && id !in running
+            }.sortedBy(DesktopDownloadItem::sequence).associate { item ->
+                item.song.videoId to item.copy(state = DesktopDownloadState.Queued, sequence = sequence.incrementAndGet())
+            }
+            if (retries.isEmpty()) return
+            pending.putAll(retries)
+            _active.update { it + retries }
+        }
+        ensureWorkers()
     }
 
     private fun ensureWorkers() {
         val toStart = synchronized(lock) {
+            if (pending.isEmpty()) return
             val wanted = minOf(WORKERS, pending.size + running.size)
             val starting = (wanted - workers).coerceAtLeast(0)
             workers += starting
@@ -174,6 +193,8 @@ object DesktopDownloadQueue {
             }
         } finally {
             synchronized(lock) { workers-- }
+            // A retry can arrive after takeNext saw an empty queue but before this worker retired.
+            ensureWorkers()
         }
     }
 
