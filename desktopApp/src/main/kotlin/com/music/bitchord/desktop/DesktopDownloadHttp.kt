@@ -25,9 +25,9 @@ internal object DesktopDownloadHttp {
         Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
             // Raw bytes, so the length and Range offsets are the file's own.
             .header("Accept-Encoding", "identity")
-            .apply { headers.forEach { (name, value) -> header(name, value) } }
             .apply { rangeFrom?.let { header("Range", "bytes=$it-") } }
             .build()
 }

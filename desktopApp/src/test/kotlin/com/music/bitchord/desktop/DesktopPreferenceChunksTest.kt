@@ -4,6 +4,7 @@ import java.util.prefs.Preferences
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -78,5 +79,14 @@ class DesktopPreferenceChunksTest {
         } finally {
             node.removeNode()
         }
+    }
+
+    @Test
+    fun `an emoji on the chunk boundary stays in one XML value`() {
+        val title = "x".repeat(Preferences.MAX_VALUE_LENGTH / 2 - 1) + "🎵 end"
+        DesktopPreferenceChunks.write(node, "queue", title)
+        assertFalse(node.get("queue.0", "").last().isHighSurrogate())
+        assertFalse(node.get("queue.1", "").first().isLowSurrogate())
+        assertEquals(title, DesktopPreferenceChunks.read(node, "queue"))
     }
 }

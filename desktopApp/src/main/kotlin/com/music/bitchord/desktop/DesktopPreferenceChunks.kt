@@ -29,12 +29,20 @@ internal object DesktopPreferenceChunks {
 
     /** Replaces what is stored under [key]. */
     fun write(preferences: Preferences, key: String, value: String) {
-        val chunks = value.xmlSafe().chunked(CHUNK_SIZE).ifEmpty { listOf("") }
-        chunks.forEachIndexed { index, chunk -> preferences.put("$key.$index", chunk) }
+        val safe = value.xmlSafe()
+        var index = 0
+        var start = 0
+        do {
+            var end = start + minOf(CHUNK_SIZE, safe.length - start)
+            // Each preference is encoded independently; never split a supplementary character.
+            if (end < safe.length && safe[end - 1].isHighSurrogate() && safe[end].isLowSurrogate()) end--
+            preferences.put("$key.$index", safe.substring(start, end))
+            start = end
+            index++
+        } while (start < safe.length)
         // Now that the value is readable in its new form, retire the old one: the unchunked key,
         // and any chunks left over from a longer value.
         preferences.remove(key)
-        var index = chunks.size
         while (preferences.get("$key.$index", null) != null) {
             preferences.remove("$key.$index")
             index++

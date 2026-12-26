@@ -96,6 +96,19 @@ internal class DesktopSilenceSkipper(private val channels: Int, sampleRate: Int)
 
     fun process(samples: FloatArray, count: Int): FloatArray {
         if (!enabled) {
+            // Finish the buffered rest now, before bypassing. Otherwise it reappears the
+            // next time skipping is enabled, out of order with the intervening music.
+            if (skipping || pendingFrames > 0) {
+                val kept = if (skipping) {
+                    emitTail(0)
+                } else {
+                    emit(pending, pendingFrames * channels, 0, attenuate = false)
+                }
+                pendingFrames = 0
+                skipping = false
+                outputCount = emit(samples, count, kept, attenuate = false)
+                return output
+            }
             outputCount = count
             return samples
         }
@@ -110,8 +123,9 @@ internal class DesktopSilenceSkipper(private val channels: Int, sampleRate: Int)
                     val at = tailWrite * channels
                     System.arraycopy(samples, index, tail, at, channels)
                     tailWrite = (tailWrite + 1) % keptFrames
-                    tailFrames = minOf(tailFrames + 1, keptFrames)
-                    skippedFrames++
+                    // A frame is only discarded when it falls out of the ring. Its last
+                    // contents will be emitted, and must not also advance the playhead.
+                    if (tailFrames < keptFrames) tailFrames++ else skippedFrames++
                 } else {
                     System.arraycopy(samples, index, pending, pendingFrames * channels, channels)
                     pendingFrames++

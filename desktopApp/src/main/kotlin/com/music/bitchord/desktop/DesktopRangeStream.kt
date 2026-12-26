@@ -53,7 +53,9 @@ internal class DesktopRangeStream(
 
     /** Fetches the window containing [at]. */
     private fun fetchWindowFor(at: Long): Boolean {
-        val start = at - (at % windowBytes)
+        // Servers may cap a response below our window size. Aligning down would then keep
+        // requesting the same short prefix, even after a seek beyond it.
+        val start = at
         val end = start + windowBytes - 1
         val request = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(20))
@@ -62,7 +64,11 @@ internal class DesktopRangeStream(
             // Anything else would arrive compressed and the byte offsets the caller is counting in
             // would stop meaning anything.
             .header("Accept-Encoding", "identity")
-        headers.forEach { (name, value) -> runCatching { request.header(name, value) } }
+        headers.forEach { (name, value) ->
+            if (!name.equals("Range", true) && !name.equals("Accept-Encoding", true)) {
+                runCatching { request.header(name, value) }
+            }
+        }
 
         val response = runCatching {
             client.send(request.GET().build(), HttpResponse.BodyHandlers.ofByteArray())
@@ -75,19 +81,21 @@ internal class DesktopRangeStream(
         }
 
         val body = response.body()
-        // A server that honoured the range says where the bytes came from and how many there are in
-        // total.
-        val stated = response.headers().firstValue("content-range").orElse(null)
-        if (stated != null) {
-            windowStart = stated.substringAfter("bytes ").substringBefore('-').trim().toLongOrNull() ?: start
-            length = stated.substringAfterLast('/').trim().toLongOrNull() ?: length
+        if (response.statusCode() == 206) {
+            val stated = response.headers().firstValue("content-range").orElse(null) ?: return false
+            val range = DesktopContentRange.parse(stated) ?: return false
+            if (at !in range.first..range.last || range.size != body.size.toLong()) return false
+            // A '*' total says nothing about where the file ends, even on a short response.
+            val total = range.total ?: length
+            if (total >= 0 && range.last >= total) return false
+            windowStart = range.first
+            length = total
         } else {
             windowStart = 0
             length = body.size.toLong()
         }
         window = body
-        if (length < 0) length = windowStart + body.size
-        return body.isNotEmpty()
+        return holds(at)
     }
 
     private companion object {
@@ -98,5 +106,24 @@ internal class DesktopRangeStream(
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(Duration.ofSeconds(15))
             .build()
+    }
+}
+
+/** An inclusive byte range, shared by windowed playback and resumable downloads. */
+internal data class DesktopContentRange(val first: Long, val last: Long, val total: Long?) {
+    val size: Long get() = last - first + 1
+
+    companion object {
+        private val pattern = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
+
+        fun parse(header: String): DesktopContentRange? {
+            val match = pattern.matchEntire(header.trim()) ?: return null
+            val (start, end, length) = match.destructured
+            val first = start.toLongOrNull() ?: return null
+            val last = end.toLongOrNull() ?: return null
+            val total = if (length == "*") null else length.toLongOrNull() ?: return null
+            if (last < first || last >= (total ?: Long.MAX_VALUE)) return null
+            return DesktopContentRange(first, last, total)
+        }
     }
 }

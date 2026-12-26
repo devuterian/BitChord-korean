@@ -20,6 +20,9 @@ class DesktopRangeStreamTest {
     private val allowance = 64 * 1024
 
     private fun serve(
+        cap: Int = body.size,
+        total: String = body.size.toString(),
+        shift: Int = 0,
         block: (url: String, requested: MutableList<String>) -> Unit,
     ) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -34,15 +37,15 @@ class DesktopRangeStreamTest {
                 exchange.close()
                 return@createContext
             }
-            val from = match.groupValues[1].toInt()
-            val to = minOf(match.groupValues[2].toInt(), body.size - 1)
+            val from = match.groupValues[1].toInt() + shift
+            val to = minOf(match.groupValues[2].toInt(), body.size - 1, from + cap - 1)
             if (to - from + 1 > allowance || from >= body.size) {
                 exchange.sendResponseHeaders(403, -1)
                 exchange.close()
                 return@createContext
             }
             val slice = body.copyOfRange(from, to + 1)
-            exchange.responseHeaders.add("Content-Range", "bytes $from-$to/${body.size}")
+            exchange.responseHeaders.add("Content-Range", "bytes $from-$to/$total")
             exchange.sendResponseHeaders(206, slice.size.toLong())
             exchange.responseBody.use { it.write(slice) }
         }
@@ -126,4 +129,35 @@ class DesktopRangeStreamTest {
         }
         assertContentEquals(whole, seen.get())
     }
+
+    @Test
+    fun `a server capping a range below the requested size does not end playback`() = serve(cap = 1024) { url, _ ->
+        val stream = DesktopRangeStream(url, windowBytes = 4096)
+        val buffer = ByteArray(1024)
+        repeat(5) { index ->
+            assertEquals(buffer.size, stream.read(buffer, buffer.size))
+            assertContentEquals(body.copyOfRange(index * 1024, (index + 1) * 1024), buffer)
+        }
+        stream.seek(7000)
+        assertEquals(1024, stream.read(buffer, buffer.size))
+        assertContentEquals(body.copyOfRange(7000, 8024), buffer)
+    }
+
+    @Test
+    fun `an unknown total is not the end of the first range`() = serve(total = "*") { url, _ ->
+        val stream = DesktopRangeStream(url, windowBytes = 4096)
+        val buffer = ByteArray(4096)
+        assertEquals(4096, stream.read(buffer, buffer.size))
+        assertEquals(-1L, stream.length)
+        assertEquals(4096, stream.read(buffer, buffer.size))
+        assertContentEquals(body.copyOfRange(4096, 8192), buffer)
+    }
+
+    @Test
+    fun `a response starting past the requested position fails without copying from a negative index`() =
+        serve(shift = 1) { url, _ ->
+            val stream = DesktopRangeStream(url, windowBytes = 4096)
+            assertEquals(-1, stream.read(ByteArray(16), 16))
+            assertEquals(0L, stream.position())
+        }
 }

@@ -79,26 +79,31 @@ object EnhancedLrc {
      */
     fun decodeEntities(text: String): String {
         if ('&' !in text) return text
-        return text
-            .replace(Regex("&#x([0-9a-fA-F]+);")) { codePoint(it, 16) }
-            .replace(Regex("&#(\\d+);")) { codePoint(it, 10) }
-            .replace("&apos;", "'")
-            .replace("&quot;", "\"")
-            .replace("&nbsp;", " ")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            // Last, so "&amp;#x27;" doesn't decode twice into an apostrophe.
-            .replace("&amp;", "&")
+        // Decode exactly once, including when a numeric entity itself represents '&'.
+        return ENTITY.replace(text) { match ->
+            when (val entity = match.groupValues[1]) {
+                "apos" -> "'"
+                "quot" -> "\""
+                "nbsp" -> " "
+                "lt" -> "<"
+                "gt" -> ">"
+                "amp" -> "&"
+                else -> {
+                    val value = if (entity.startsWith("#x")) {
+                        entity.substring(2).toIntOrNull(16)
+                    } else {
+                        entity.substring(1).toIntOrNull()
+                    }
+                    if (value == null || !Character.isValidCodePoint(value) || value in 0xD800..0xDFFF) {
+                        match.value
+                    } else {
+                        String(Character.toChars(value))
+                    }
+                }
+            }
+        }
     }
 
-    /**
-     * The character a numeric entity names, emoji included (a Char holds only
-     * half of one); an entity naming no character is left as written.
-     */
-    private fun codePoint(match: MatchResult, radix: Int): String {
-        val value = match.groupValues[1].toIntOrNull(radix)
-        return if (value != null && Character.isValidCodePoint(value)) String(Character.toChars(value)) else match.value
-    }
-
+    private val ENTITY = Regex("""&(#x[0-9a-fA-F]+|#\d+|apos|quot|nbsp|lt|gt|amp);""")
     private const val TAIL_MS = 800L
 }
