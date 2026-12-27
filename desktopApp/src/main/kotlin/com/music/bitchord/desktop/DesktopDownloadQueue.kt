@@ -1,7 +1,9 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -10,8 +12,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
-import java.util.concurrent.atomic.AtomicLong
 
 /** Where a track is between "not on this computer" and "on it". */
 sealed interface DesktopDownloadState {
@@ -50,15 +50,13 @@ object DesktopDownloadQueue {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
-    private val sequence = AtomicLong(0)
+    private var sequence = 0L
 
     /** Asked for, not yet claimed by a worker. Insertion-ordered, which is queue order. */
     private val pending = LinkedHashMap<String, DesktopDownloadItem>()
 
-    /** Claimed by a worker; the job is attached once it exists. */
-    private val running = LinkedHashMap<String, Job?>()
-
-    private var workers = 0
+    /** Keep the slot until cancellation finishes, so a retry cannot write the same file concurrently. */
+    private val running = LinkedHashMap<String, Job>()
 
     private val _active = MutableStateFlow<Map<String, DesktopDownloadItem>>(emptyMap())
 
@@ -79,140 +77,92 @@ object DesktopDownloadQueue {
     fun enqueue(song: Song) {
         val id = song.videoId
         if (id.isBlank()) return
-        val item = synchronized(lock) {
-            if (id in pending || id in running) return
-            DesktopDownloadItem(song, DesktopDownloadState.Queued, sequence.incrementAndGet())
-                .also { pending[id] = it }
+        synchronized(lock) {
+            val existing = _active.value[id]
+            if (existing != null && existing.state !is DesktopDownloadState.Failed) return
+            val item = DesktopDownloadItem(song, DesktopDownloadState.Queued, ++sequence)
+            pending[id] = item
+            _active.value = _active.value + (id to item)
+            startPending()
         }
-        _active.update { it + (id to item) }
-        ensureWorkers()
     }
 
     fun enqueueAll(songs: List<Song>) = songs.forEach(::enqueue)
 
-    /**
-     * Drops [videoId] from the queue, or stops it if it is one of the ones running.
-     *
-     * Dropping it from [running] is what makes this safe in the gap between a track being dequeued
-     * and its job existing: a cancel landing in that window finds no job to stop, but [onRunning]
-     * then finds the id it was told to run is no longer wanted and stops it on arrival.
-     */
+    /** Cancel only this transfer, never the worker handling a subsequent request. */
     fun cancel(videoId: String) {
         val job = synchronized(lock) {
             pending.remove(videoId)
-            if (videoId !in running) return@synchronized null
-            running.remove(videoId)
+            val current = running[videoId]
+            _active.value = _active.value - videoId
+            current
         }
         job?.cancel()
-        DesktopDownloadManager.cancel(videoId)
-        // A download called off is not something anyone needs reminding to check on, so it leaves
-        // the manager rather than sitting in it as a permanent "cancelled" row.
-        _active.update { it - videoId }
     }
 
     fun cancelAll() = _active.value.keys.toList().forEach(::cancel)
 
     /** Drops the finished and failed rows, leaving whatever is still going. */
-    fun clearFinished() {
-        _active.update { current ->
-            current.filterValues { it.state !is DesktopDownloadState.Failed }
-        }
+    fun clearFinished() = synchronized(lock) {
+        _active.value = _active.value.filterValues { it.state !is DesktopDownloadState.Failed }
     }
 
     /** Puts a failed track back at the end of the queue. */
     fun retry(videoId: String) {
-        val song = _active.value[videoId]?.song ?: return
-        _active.update { it - videoId }
-        enqueue(song)
-    }
-
-    private fun ensureWorkers() {
-        val toStart = synchronized(lock) {
-            val wanted = minOf(WORKERS, pending.size + running.size)
-            val starting = (wanted - workers).coerceAtLeast(0)
-            workers += starting
-            starting
+        synchronized(lock) {
+            val item = _active.value[videoId] ?: return
+            if (item.state is DesktopDownloadState.Failed) enqueue(item.song)
         }
-        repeat(toStart) { scope.launch { work() } }
     }
 
-    private suspend fun work() {
-        try {
-            while (true) {
-                val item = takeNext() ?: return
-                val id = item.song.videoId
-                onRunning(id, currentJob())
-                _active.update { it + (id to item.copy(state = DesktopDownloadState.Running(0f))) }
-                val result = runCatching {
-                    DesktopDownloadManager.download(item.song) { downloaded, total ->
-                        val fraction = if (total != null && total > 0L) {
-                            (downloaded.toDouble() / total).toFloat().coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        _active.update { current ->
-                            // Only while it is still the running row: a cancel removes it, and
-                            // putting it back here would resurrect a row nobody asked for.
-                            if (id !in current) current
-                            else current + (id to item.copy(state = DesktopDownloadState.Running(fraction)))
-                        }
-                    }
+    /** Called under the lock. Register each job before starting it, even when cancelled immediately. */
+    private fun startPending() {
+        while (running.size < WORKERS) {
+            val item = pending.values.firstOrNull { it.song.videoId !in running } ?: return
+            val id = item.song.videoId
+            pending.remove(id)
+            val job = scope.launch(start = CoroutineStart.LAZY) { transfer(item) }
+            running[id] = job
+            job.invokeOnCompletion {
+                synchronized(lock) {
+                    running.remove(id)
+                    startPending()
                 }
-                onIdle(id)
-                result.fold(
-                    onSuccess = { outcome ->
-                        outcome.fold(
-                            onSuccess = { saved ->
-                                _active.update { it - id }
-                                _finished.tryEmit(saved)
-                            },
-                            onFailure = { failed(id, item, it) },
-                        )
-                    },
-                    onFailure = { failed(id, item, it) },
-                )
             }
-        } finally {
-            synchronized(lock) { workers-- }
+            job.start()
         }
     }
 
-    private fun failed(id: String, item: DesktopDownloadItem, cause: Throwable) {
-        // A cancelled transfer already left the manager; it is not a failure to report.
-        if (cause is kotlinx.coroutines.CancellationException) return
-        if (id !in _active.value) return
-        val reason = cause.message?.takeIf(String::isNotBlank) ?: DesktopStrings["d_the_download_did_not_finish", "The download did not finish"]
-        _active.update { it + (id to item.copy(state = DesktopDownloadState.Failed(reason))) }
-        DesktopTrackLog.log("download failed for '${item.song.title}' — $reason")
+    /** A late callback from a cancelled attempt must not change its replacement's row. */
+    private fun publish(item: DesktopDownloadItem, state: DesktopDownloadState?): Boolean = synchronized(lock) {
+        val id = item.song.videoId
+        val current = _active.value
+        if (current[id]?.sequence != item.sequence) return false
+        _active.value = if (state == null) current - id else current + (id to item.copy(state = state))
+        true
     }
 
-    /**
-     * The next track to fetch, or null when the queue is empty.
-     *
-     * Claims it as running under the same lock that removed it, so there is no instant where a
-     * track is in neither the queue nor the running slot and a [cancel] for it would quietly do
-     * nothing.
-     */
-    private fun takeNext(): DesktopDownloadItem? = synchronized(lock) {
-        val entry = pending.entries.firstOrNull() ?: return null
-        pending.remove(entry.key)
-        running[entry.key] = null
-        entry.value
-    }
-
-    /** Attaches the job fetching [videoId], unless it has been cancelled meanwhile. */
-    private fun onRunning(videoId: String, job: Job?) {
-        val cancelled = synchronized(lock) {
-            if (videoId !in running) return@synchronized true
-            running[videoId] = job
-            false
+    private suspend fun transfer(item: DesktopDownloadItem) {
+        if (!publish(item, DesktopDownloadState.Running(0f))) return
+        try {
+            val saved = DesktopDownloadManager.download(item.song) { downloaded, total ->
+                val fraction = if (total != null && total > 0L) {
+                    (downloaded.toDouble() / total).toFloat().coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                publish(item, DesktopDownloadState.Running(fraction))
+            }.getOrThrow()
+            if (publish(item, null)) _finished.emit(saved)
+        } catch (cancelled: CancellationException) {
+            publish(item, null)
+            throw cancelled
+        } catch (cause: Throwable) {
+            val reason = cause.message?.takeIf(String::isNotBlank)
+                ?: DesktopStrings["d_the_download_did_not_finish", "The download did not finish"]
+            if (publish(item, DesktopDownloadState.Failed(reason))) {
+                DesktopTrackLog.log("download failed for '${item.song.title}' — $reason")
+            }
         }
-        if (cancelled) job?.cancel()
     }
-
-    private fun onIdle(videoId: String) {
-        synchronized(lock) { running.remove(videoId) }
-    }
-
-    private suspend fun currentJob(): Job? = kotlin.coroutines.coroutineContext[Job]
 }

@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -113,5 +114,22 @@ class DesktopDecodeAheadTest {
         assertTrue(source.closed.await(2, TimeUnit.SECONDS))
         assertTrue(source.closedOn !== Thread.currentThread())
         assertNull(reader.readSamples())
+    }
+
+    @Test
+    fun `a worker interrupted during seek leaves no reader waiting for samples`() {
+        val source = CountingSource(blocks = 0)
+        val reader = ahead(object : DesktopSampleSource by source {
+            override fun seek(micros: Long): Boolean = throw InterruptedException()
+        })
+        try {
+            reader.seek(1_000)
+            assertTrue(source.closed.await(2, TimeUnit.SECONDS))
+            val read = FutureTask { reader.readSamples() }
+            Thread(read).apply { isDaemon = true }.start()
+            assertNull(read.get(2, TimeUnit.SECONDS))
+        } finally {
+            reader.close()
+        }
     }
 }

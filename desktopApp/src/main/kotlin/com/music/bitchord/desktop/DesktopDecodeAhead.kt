@@ -90,6 +90,7 @@ internal class DesktopDecodeAhead(
     /** Moves to [micros]; whatever was decoded ahead of the old position is thrown away. */
     fun seek(micros: Long): Boolean {
         lock.withLock {
+            if (closed) return false
             generation++
             queue.clear()
             queuedSamples = 0
@@ -158,6 +159,8 @@ internal class DesktopDecodeAhead(
         } catch (_: InterruptedException) {
             // Closing the app; the decoder goes with the process.
         } finally {
+            // An interrupted or failed worker cannot serve any more reads or seeks.
+            close()
             runCatching { source.close() }
         }
     }

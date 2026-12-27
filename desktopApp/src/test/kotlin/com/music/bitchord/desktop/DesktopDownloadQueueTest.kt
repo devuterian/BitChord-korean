@@ -1,6 +1,11 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +21,10 @@ import kotlin.test.assertTrue
  */
 class DesktopDownloadQueueTest {
 
-    private fun song(id: String) = Song(videoId = id, title = "Track $id", artist = "Artist", thumbnailUrl = "")
+    // Reject locally before the resolver can contact a real source.
+    private fun song(id: String) = Song(
+        videoId = id, title = "Track $id", artist = "Artist", thumbnailUrl = "", localPath = "local",
+    )
 
     @AfterTest
     fun tearDown() {
@@ -74,5 +82,38 @@ class DesktopDownloadQueueTest {
     @Test
     fun `four transfers run at once, matching Android`() {
         assertEquals(4, DesktopDownloadQueue.WORKERS)
+    }
+
+    @Test
+    fun `a second retry while queued cannot hide the pending download`() = runBlocking {
+        val track = song("double-retry")
+        // Observe the queued row synchronously, before the worker gets to claim it.
+        val observer = launch(Dispatchers.Unconfined) {
+            val before = DesktopDownloadQueue.active.first { track.videoId in it }.getValue(track.videoId)
+            DesktopDownloadQueue.retry(track.videoId)
+            val after = DesktopDownloadQueue.active.value[track.videoId]
+            DesktopDownloadQueue.cancel(track.videoId)
+            assertEquals(before, after)
+        }
+        DesktopDownloadQueue.enqueue(track)
+        observer.join()
+    }
+
+    @Test
+    fun `a cancelled transfer cannot fail its replacement`() = runBlocking {
+        // A local track fails immediately without contacting a source or touching disk.
+        val track = song("replace")
+        val replacement = track.copy(title = "Replacement")
+        withTimeout(5_000) {
+            val observer = launch(Dispatchers.Unconfined) {
+                DesktopDownloadQueue.active.first { it[track.videoId]?.state is DesktopDownloadState.Running }
+                DesktopDownloadQueue.cancel(track.videoId)
+                DesktopDownloadQueue.enqueue(replacement)
+                val failed = DesktopDownloadQueue.active.first { it[track.videoId]?.state is DesktopDownloadState.Failed }
+                assertEquals(replacement, failed.getValue(track.videoId).song)
+            }
+            DesktopDownloadQueue.enqueue(track)
+            observer.join()
+        }
     }
 }

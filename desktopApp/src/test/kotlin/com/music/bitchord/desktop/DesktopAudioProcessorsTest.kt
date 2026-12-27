@@ -152,6 +152,39 @@ class DesktopSilenceSkipperTest {
         }
     }
 
+    @Test
+    fun `the playhead counts only discarded frames across several blocks and gaps`() {
+        val skipper = DesktopSilenceSkipper(channels, rate).apply { enabled = true }
+        val music = FloatArray(100 * channels) { 0.5f }
+        var input = 0L
+        var output = 0L
+        var skipped = 0L
+        for (block in listOf(music, quiet(1.0), quiet(0.05), music, quiet(3.0), music)) {
+            skipper.process(block, block.size)
+            input += block.size / channels
+            output += skipper.outputCount / channels
+            // The engine advances by this non-negative delta on every call.
+            assertTrue(skipper.skippedFrames >= skipped)
+            skipped = skipper.skippedFrames
+        }
+        assertEquals(input, output + skipped)
+    }
+
+    @Test
+    fun `switching off flushes a pending rest before the next music block`() {
+        val skipper = DesktopSilenceSkipper(channels, rate).apply { enabled = true }
+        val rest = quiet(0.25)
+        val music = FloatArray(100 * channels) { 0.5f }
+        skipper.process(rest, rest.size)
+        skipper.enabled = false
+        val output = skipper.process(music, music.size)
+        assertEquals(rest.size + music.size, skipper.outputCount)
+        assertTrue((rest + music).contentEquals(output.copyOf(skipper.outputCount)))
+        skipper.enabled = true
+        skipper.process(music, music.size)
+        assertEquals(music.size, skipper.outputCount)
+    }
+
     private fun tone(seconds: Double): FloatArray {
         val frames = (rate * seconds).toInt()
         return FloatArray(frames * channels) { index ->

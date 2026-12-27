@@ -6,6 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import java.util.concurrent.ConcurrentHashMap
+import java.io.IOException
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
@@ -25,8 +26,10 @@ object DesktopDownloadManager {
         val job = currentCoroutineContext()[Job]
         if (job != null) activeJobs[song.videoId] = job
         return try {
+            currentCoroutineContext().ensureActive()
             require(song.localPath == null) { "This track is already local" }
             val stream = DesktopMusicSources.resolve(song, quality, forDownload = true).getOrThrow()
+            currentCoroutineContext().ensureActive()
             val directory = Path.of(System.getProperty("user.home"), "Music", "BitChord")
             Files.createDirectories(directory)
             val safeName = buildString {
@@ -61,48 +64,7 @@ object DesktopDownloadManager {
                 return Result.success(song.copy(localUri = target.toUri().toString(), localPath = target.toString()))
             }
 
-            val existing = if (Files.isRegularFile(temporary)) Files.size(temporary) else 0L
-            val request = DesktopDownloadHttp.request(
-                stream.url,
-                DOWNLOAD_USER_AGENT,
-                stream.headers,
-                rangeFrom = existing.takeIf { it > 0L },
-            )
-            DesktopDownloadHttp.client.newCall(request).execute().use { response ->
-                check(response.isSuccessful) {
-                    DesktopStrings.format("d_download_failed_http", response.code, fallback = "Download failed (HTTP %1\$d)")
-                }
-                val body = response.body
-                val append = existing > 0L && response.code == HTTP_PARTIAL
-                val offset = if (append) existing else 0L
-                val total = response.header("Content-Range")
-                    ?.substringAfterLast('/')
-                    ?.toLongOrNull()
-                    ?.takeIf { it > 0L }
-                    ?: body.contentLength().takeIf { it > 0L }?.let { it + offset }
-                if (!append && existing > 0L) Files.deleteIfExists(temporary)
-                Files.newOutputStream(
-                    temporary,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.WRITE,
-                    if (append) StandardOpenOption.APPEND else StandardOpenOption.TRUNCATE_EXISTING,
-                ).use { output ->
-                    body.byteStream().use { input ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var downloaded = offset
-                        onProgress(downloaded, total)
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            if (read == 0) continue
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            onProgress(downloaded, total)
-                        }
-                    }
-                }
-            }
+            saveDirect(stream, temporary, onProgress)
             check(Files.size(temporary) > 0L) { DesktopStrings["d_download_failed_nothing_was_sent", "Download failed: nothing was sent"] }
             runCatching {
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
@@ -116,6 +78,77 @@ object DesktopDownloadManager {
             Result.failure(failure)
         } finally {
             if (job != null) activeJobs.remove(song.videoId, job)
+        }
+    }
+
+    internal suspend fun saveDirect(
+        stream: DesktopStream,
+        temporary: Path,
+        onProgress: (Long, Long?) -> Unit,
+    ) {
+        fun incomplete(): Nothing = throw IOException(
+            DesktopStrings["d_the_download_did_not_finish", "The download did not finish"],
+        )
+
+        var existing = if (Files.isRegularFile(temporary)) Files.size(temporary) else 0L
+        var knownTotal: Long? = null
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val request = DesktopDownloadHttp.request(
+                stream.url,
+                DOWNLOAD_USER_AGENT,
+                stream.headers,
+                rangeFrom = existing.takeIf { it > 0L },
+            )
+            DesktopDownloadHttp.client.newCall(request).execute().use { response ->
+                check(response.isSuccessful) {
+                    DesktopStrings.format("d_download_failed_http", response.code, fallback = "Download failed (HTTP %1\$d)")
+                }
+                currentCoroutineContext().ensureActive()
+                val body = response.body
+                val size = body.contentLength().takeIf { it >= 0L }
+                val range = if (response.code == HTTP_PARTIAL) {
+                    val part = response.header("Content-Range")?.let(DesktopContentRange::parse) ?: incomplete()
+                    if (part.first != existing || (size != null && size != part.size)) incomplete()
+                    if (part.total != null && knownTotal != null && part.total != knownTotal) incomplete()
+                    // A partial body alone cannot prove that the file is complete.
+                    val total = part.total ?: knownTotal ?: incomplete()
+                    if (part.last >= total) incomplete()
+                    knownTotal = total
+                    part
+                } else {
+                    // A server ignoring Range sends the entire file again.
+                    existing = 0L
+                    knownTotal = size
+                    null
+                }
+                var downloaded = existing
+                Files.newOutputStream(
+                    temporary,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                    if (existing > 0L) StandardOpenOption.APPEND else StandardOpenOption.TRUNCATE_EXISTING,
+                ).use { output ->
+                    body.byteStream().use { input ->
+                        onProgress(downloaded, knownTotal)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            if (range != null && read > range.last + 1 - downloaded) incomplete()
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            onProgress(downloaded, knownTotal)
+                        }
+                    }
+                }
+                if (range != null && downloaded != range.last + 1) incomplete()
+                if (range == null || downloaded == knownTotal) return
+                // Some servers cap even an open-ended range. Fetch the rest before publishing.
+                existing = downloaded
+            }
         }
     }
 
