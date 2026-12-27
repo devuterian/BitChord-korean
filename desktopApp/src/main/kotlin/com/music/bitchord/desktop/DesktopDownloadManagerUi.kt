@@ -37,7 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * What the download queue is doing, and the two things that can be done to it.
+ * What the download queue is doing and the actions available for it.
  *
  * Android's `DownloadManagerSheet`: newest ask last, which is the order the queue reaches them in.
  */
@@ -86,6 +86,11 @@ internal fun DesktopDownloadManagerDialog(onDismiss: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            if (failed > 1) {
+                TextButton(onClick = { DesktopDownloadQueue.retryFailed(items) }) {
+                    Text("${DesktopStrings["retry", "Retry"]} ($failed)", color = Color.White)
+                }
+            }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onDismiss) { Text(DesktopStrings["done", "Done"], color = Color.White) }
         }

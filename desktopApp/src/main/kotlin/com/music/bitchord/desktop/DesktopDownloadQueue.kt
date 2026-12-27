@@ -109,9 +109,24 @@ object DesktopDownloadQueue {
 
     /** Puts a failed track back at the end of the queue. */
     fun retry(videoId: String) {
+        val item = _active.value[videoId] ?: return
+        retryFailed(listOf(item))
+    }
+
+    /** Retry only the failures shown when the button was pressed, in request order. */
+    internal fun retryFailed(items: List<DesktopDownloadItem>) {
         synchronized(lock) {
-            val item = _active.value[videoId] ?: return
-            if (item.state is DesktopDownloadState.Failed) enqueue(item.song)
+            val current = _active.value
+            val retries = items.filter { item ->
+                item.state is DesktopDownloadState.Failed && current[item.song.videoId] == item
+            }.sortedBy(DesktopDownloadItem::sequence).associate { item ->
+                item.song.videoId to item.copy(state = DesktopDownloadState.Queued, sequence = ++sequence)
+            }
+            if (retries.isEmpty()) return
+            pending.putAll(retries)
+            _active.value = current + retries
+            // A failed transfer may still be finishing. Its completion will start the retry.
+            startPending()
         }
     }
 
