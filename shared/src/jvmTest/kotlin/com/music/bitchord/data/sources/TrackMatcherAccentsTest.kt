@@ -2,12 +2,25 @@ package com.music.bitchord.data.sources
 
 import com.music.bitchord.data.model.Song
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TrackMatcherAccentsTest {
     private fun song(title: String, artist: String) =
         Song(videoId = "x", title = title, artist = artist, thumbnailUrl = null)
+
+    @Test
+    fun rankingPrefersFoldedCreditsButPreservesTheRuntimeFallback() {
+        val target = TrackMatcher.Target("Été sans fin", "Léa, Orion", durationSec = 208)
+        val other = song("Ete sans fin", "Guest Band").copy(durationText = "3:28")
+        val shared = other.copy(artist = "Lea")
+        val exact = other.copy(artist = "Lea, Orion")
+
+        assertEquals(listOf(other), TrackMatcher.ranked(listOf(other), target))
+        assertEquals(listOf(exact, shared), TrackMatcher.ranked(listOf(other, shared, exact), target))
+        assertFalse(TrackMatcher.sharesArtist("", ""))
+    }
 
     @Test
     fun aTurkishTitleMatchesItsUnaccentedUpload() {

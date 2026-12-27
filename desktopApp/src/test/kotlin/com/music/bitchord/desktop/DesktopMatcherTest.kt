@@ -17,6 +17,18 @@ class DesktopMatcherTest {
     )
 
     @Test
+    fun rankingKeepsTiesInOrderAndUsesTheCurrentTargetsDuration() {
+        val target = Song("yt", "Glass Lake (Official Audio)", "Cloud Trio", null, "3:15")
+        val first = target.copy(videoId = "a", title = "Glass Lake")
+        val second = first.copy(videoId = "b")
+        val longer = first.copy(videoId = "c", durationText = "3:46")
+        val rows = listOf(longer, second, first)
+
+        assertEquals(listOf(second, first), DesktopTrackMatcher.ranked(rows, target))
+        assertEquals(listOf(longer), DesktopTrackMatcher.ranked(rows, target.copy(durationText = "3:46")))
+    }
+
+    @Test
     fun aCatalogueIsAskedForTheTitleWithoutItsPackaging() {
         val queries = DesktopTrackMatcher.queries(youtubeRow)
 
